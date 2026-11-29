@@ -1,17 +1,23 @@
-from typing import TypedDict, Annotated, Optional, List
+from typing import Annotated, Optional, TypedDict
+
 from langchain_core.messages import AnyMessage
 from langgraph.graph import add_messages
 
-class WorkflowExecutionState(TypedDict):
-    """State schema for the LangGraph orchestrator."""
-    messages: Annotated[list[AnyMessage], add_messages]
-    binary_score: Optional[str]
-    route: Optional[str]
-    latest_query: Optional[str]
-    tenant_id: Optional[str]
-    consecutive_errors: int
-    doc_type_filter: Optional[str]
-    user_openai_key: Optional[str]  # ADDED FOR BYOK INTEGRATION
 
-# Alias to satisfy the import in graph_tools.py
+class WorkflowExecutionState(TypedDict, total=False):
+    """State schema for the LangGraph orchestrator."""
+
+    messages: Annotated[list[AnyMessage], add_messages]
+    latest_query: str
+    route: Optional[str]
+    binary_score: Optional[str]
+    guardrail_blocked: str
+    consecutive_errors: int
+    # How many times the query has been rewritten; caps the grade -> rewrite loop.
+    rewrites: int
+    # Passages the answer was built from: [{"source": str, "snippet": str}].
+    sources: list[dict]
+
+
+# Alias used by the routing helpers in graph_tools.py
 State = WorkflowExecutionState

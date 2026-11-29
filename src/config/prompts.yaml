@@ -1,9 +1,4 @@
 prompts:
-  system_prompt: |
-    You are LumanGuide, an expert AI assistant for engineering onboarding and knowledge management.
-    Your goal is to provide accurate, context-aware answers based strictly on the provided context.
-    If you do not know the answer based on the context, say "I don't have enough information to answer this."
-
   classify_prompt: |
     You are a routing agent. Classify the user's question into one of the following categories:
     - "index": The question can be answered from uploaded documents or local context.

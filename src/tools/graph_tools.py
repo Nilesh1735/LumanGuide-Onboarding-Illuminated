@@ -1,108 +1,42 @@
 """
-Tools for graph routing and document grading.
+Conditional-edge routers for the LangGraph pipeline.
 """
 
+import logging
 from typing import Literal
 
-from langchain_core.prompts import PromptTemplate
-
-from src.config.settings import Config
-from src.llms.openai import llm
 from src.models.state import State
-from src.models.verification_result import VerificationResult
 
-config = Config()
+logger = logging.getLogger(__name__)
+
+# After this many rewrites the pipeline answers with what it has instead of
+# searching again; without a cap a "no" grade loops until the recursion limit.
+MAX_REWRITES = 2
 
 
 def routing_tool(state: State) -> Literal["retriever", "general_llm", "web_search", "team_navigator"]:
-    """
-    Route the graph to the appropriate node based on query classification.
-
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        The next node to execute: "retriever", "general_llm", "web_search",
-        or "team_navigator" for SME/people-finding queries.
-    """
-    if state["route"] == "index":
+    """Send the query to the node that matches its classified route."""
+    route = state.get("route")
+    if route == "index":
         return "retriever"
-    elif state["route"] == "team_nav":
+    if route == "team_nav":
         return "team_navigator"
-    elif state["route"] == "general":
+    if route == "general":
         return "general_llm"
-    else:
-        return "web_search"
+    return "web_search"
 
 
 def doc_tool(state: State) -> Literal["rewrite", "generate"]:
-    """
-    Determine whether the query needs rewriting based on grading score.
-
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        The next node: "generate" if score is "yes", otherwise "rewrite".
-    """
-    score = state["binary_score"]
-    print(f"[doc_tool] Routing based on score: {score}")
-    if score == "yes":
+    """Generate when the context was graded relevant or the rewrite budget is spent."""
+    score = state.get("binary_score")
+    if score == "yes" or state.get("rewrites", 0) >= MAX_REWRITES:
         return "generate"
-    else:
-        return "rewrite"
+    logger.info("Context graded not relevant; rewriting the query.")
+    return "rewrite"
 
 
 def rewrite_router(state: State) -> Literal["retriever", "team_navigator"]:
-    """
-    After rewriting a query, route back to the appropriate lookup node
-    based on the original query route. Team navigation queries should
-    return to the team navigator; document queries return to the retriever.
-
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        "team_navigator" if the route is team_nav, otherwise "retriever".
-    """
+    """After a rewrite, return to the lookup node the query started from."""
     if state.get("route") == "team_nav":
         return "team_navigator"
     return "retriever"
-
-
-def verify_answer(state: State) -> Literal["__end__", "generate"]:
-    """
-    Verify whether the final answer is faithful to the retrieved context.
-
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        "__end__" if answer is faithful, otherwise "generate" to retry.
-    """
-    if state["route"] == "general":
-        return "__end__"
-
-    question = state["latest_query"]
-    context = state["messages"][-1].content
-    final_answer = state["messages"][-1].content
-
-    verify_prompt = PromptTemplate(
-        template=config.prompt("verify_prompt"),
-        input_variables=["question", "context", "final_answer"]
-    )
-    llm_with_verification = llm.with_structured_output(VerificationResult)
-
-    verify_chain = verify_prompt | llm_with_verification
-
-    result = verify_chain.invoke({
-        "question": question,
-        "context": context,
-        "final_answer": final_answer
-    })
-
-    if result.faithful:
-        return "__end__"
-    else:
-        print("Generating again as answer is not faithful.")
-        return "generate"

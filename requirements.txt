@@ -1,29 +1,27 @@
-langchain
-langgraph
-langchain-community
-langchain-core
-langchain-google-genai
-langchain-mistralai
-langchain-openai
-faiss-cpu
-tavily-python
-beautifulsoup4
-requests
-pydantic
-langchain-text-splitters
-python-dotenv
-PyYAML
-fastapi
-uvicorn
-motor
-pymongo
-streamlit
-streamlit-feedback
-langchain-qdrant
-python-multipart
-langsmith
-pypdf
-PyJWT
-passlib[bcrypt]
-bcrypt
-google-generativeai
+# API
+fastapi==0.165.0
+uvicorn==0.55.0
+python-multipart==0.0.34
+pydantic==2.14.4
+python-dotenv==1.2.4
+PyYAML==6.0.4
+
+# Auth and storage
+PyJWT==2.15.1
+bcrypt==5.0.0
+motor==3.7.1
+pymongo==4.20.2
+
+# RAG pipeline
+langgraph==1.2.24
+langchain-core==1.8.5
+langchain-community==0.4.2
+langchain-openai==1.8.5
+langchain-google-genai==4.5.3
+langchain-text-splitters==1.2.0
+faiss-cpu==1.16.0
+pypdf==7.2.0
+
+# Frontend
+streamlit==1.67.0
+requests==2.34.2

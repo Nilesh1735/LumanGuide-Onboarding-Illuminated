@@ -1,6 +1,42 @@
+[client]
+# Hide developer-only items (Deploy, Rerun, Clear cache) from visitors.
+toolbarMode = "minimal"
+# The app draws its own sidebar; the default page list would show Chat before login.
+showSidebarNavigation = false
+
+[browser]
+gatherUsageStats = false
+
 [theme]
-primaryColor="#a855f7"
-backgroundColor="#0d1117"
-secondaryBackgroundColor="#161b22"
-textColor="#f0f6fc"
-font="sans serif"
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap"
+codeFont = "Geist Mono:https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
+baseRadius = "10px"
+buttonRadius = "8px"
+baseFontSize = 15
+headingFontWeights = [650, 600, 600, 600, 600, 600]
+showSidebarBorder = true
+
+# One accent (LumanGuide emerald), neutral surfaces. Visitors can switch
+# between these two palettes from the app menu.
+[theme.light]
+primaryColor = "#047857"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f6f7"
+textColor = "#17181a"
+linkColor = "#047857"
+borderColor = "#e2e4e7"
+
+[theme.light.sidebar]
+backgroundColor = "#fafafa"
+
+[theme.dark]
+# Deep enough that white button text stays readable (5.5:1).
+primaryColor = "#047857"
+backgroundColor = "#0b0c0e"
+secondaryBackgroundColor = "#16181b"
+textColor = "#eef0f2"
+linkColor = "#34d399"
+borderColor = "#2a2d31"
+
+[theme.dark.sidebar]
+backgroundColor = "#111214"

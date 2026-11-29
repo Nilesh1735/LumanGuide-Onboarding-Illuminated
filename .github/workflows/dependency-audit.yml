@@ -1,62 +1,43 @@
-name: Dependency Security Audit
+name: CI
 
 on:
   push:
     branches: [main, develop]
   pull_request:
     branches: [main]
-  # Run weekly on Monday at 06:00 UTC to catch newly disclosed CVEs
-  # in dependencies that have not been updated in the codebase.
+  # Weekly run catches newly published advisories for unchanged dependencies.
   schedule:
     - cron: "0 6 * * 1"
-  # Allow manual invocation from the Actions tab.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  pip-audit:
-    name: Audit Python dependencies
+  tests:
+    name: Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
 
-      - name: Cache pip packages
-        uses: actions/cache@v4
+  pip-audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          path: ~/.cache/pip
-          key: pip-audit-${{ runner.os }}-py312-${{ hashFiles('requirements.txt') }}
-          restore-keys: |
-            pip-audit-${{ runner.os }}-py312-
-
-      - name: Install pip-audit
-        run: pip install --upgrade pip-audit
-
-      - name: Run pip-audit against requirements.txt
-        # --strict: fail on both known vulnerabilities AND dependency
-        #            confusions (malicious look-alike packages).
-        # --desc:   include the full CVE/vulnerability description in the
-        #           output for triage.
-        # --no-deps: audit only top-level requirements, not transitive
-        #            deps (useful for pinned lock files; change to
-        #            --require-hashes for production).
-        run: |
-          echo "=============================================="
-          echo "Scanning requirements.txt for known CVEs..."
-          echo "=============================================="
-          pip-audit \
-            --strict \
-            --desc \
-            --no-deps \
-            -r requirements.txt
-          echo ""
-          echo "Audit passed: no known high-severity vulnerabilities."
+          python-version: "3.12"
+      - run: pip install --upgrade pip-audit
+      # Requirements are pinned, so --no-deps audits exactly those versions.
+      # Fails when any pinned package has a known vulnerability.
+      - run: pip-audit --desc --no-deps -r requirements.txt

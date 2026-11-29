@@ -1,33 +1,22 @@
 {
-  "name": "Python 3",
-  // Or use a Dockerfile or Docker Compose file. More info: https://containers.dev/guide/dockerfile
-  "image": "mcr.microsoft.com/devcontainers/python:1-3.11-bookworm",
+  "name": "LumanGuide",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "customizations": {
     "codespaces": {
-      "openFiles": [
-        "README.md",
-        "streamlit_app/Home.py"
-      ]
+      "openFiles": ["README.md", "streamlit_app/Home.py"]
     },
     "vscode": {
-      "settings": {},
-      "extensions": [
-        "ms-python.python",
-        "ms-python.vscode-pylance"
-      ]
+      "extensions": ["ms-python.python", "ms-python.vscode-pylance"]
     }
   },
-  "updateContentCommand": "[ -f packages.txt ] && sudo apt update && sudo apt upgrade -y && sudo xargs apt install -y <packages.txt; [ -f requirements.txt ] && pip3 install --user -r requirements.txt; pip3 install --user streamlit; echo '✅ Packages installed and Requirements met'",
+  "updateContentCommand": "pip3 install --user -r requirements-dev.txt && [ -f .env ] || cp .env.example .env",
   "postAttachCommand": {
-    "server": "streamlit run streamlit_app/Home.py --server.enableCORS false --server.enableXsrfProtection false"
+    "api": "python -m uvicorn src.main:app --port 8000",
+    "app": "python -m streamlit run streamlit_app/Home.py"
   },
   "portsAttributes": {
-    "8501": {
-      "label": "Application",
-      "onAutoForward": "openPreview"
-    }
+    "8501": { "label": "LumanGuide", "onAutoForward": "openPreview" },
+    "8000": { "label": "API", "onAutoForward": "silent" }
   },
-  "forwardPorts": [
-    8501
-  ]
+  "forwardPorts": [8501, 8000]
 }

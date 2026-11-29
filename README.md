@@ -7,9 +7,9 @@
 # LumanGuide - Onboarding, Illuminated
 
 <div align="center">
-<p>An enterprise-grade, intelligent Retrieval-Augmented Generation (RAG) system powered by a LangGraph state machine. Features dynamic query routing, real-time agent telemetry, and a premium SaaS UI.</p>
+<p>An onboarding assistant that answers questions from your own documents, points you to the right person on the team, and shows the sources behind every answer.</p>
 
-<img src="https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
+<img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
 <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
 <img src="https://img.shields.io/badge/LangGraph-35495E?style=for-the-badge&logo=langchain&logoColor=white" alt="LangGraph" />
 <img src="https://img.shields.io/badge/FAISS-222222?style=for-the-badge&logo=facebook&logoColor=white" alt="FAISS" />
@@ -20,220 +20,135 @@
 
 ## Overview
 
-LumanGuide is a stateful, agentic AI platform that uses a LangGraph state machine to intelligently route queries to the most appropriate data source—indexed internal documents (FAISS), general LLM knowledge, or real-time web search (Tavily). 
+New engineers spend their first weeks asking the same questions: where is the runbook, how does this service deploy, who owns that code. LumanGuide answers them from material your team already has.
 
-Unlike standard RAG implementations, LumanGuide features a **DeepSeek + Gemini Architecture** (DeepSeek V3 for state-machine reasoning, Gemini for FAISS embeddings), a **Contextual Team Navigator** for SME routing, **MongoDB Atlas** for persistent cloud chat history, and a robust AppSec suite to prevent prompt injection and secret leakage. The frontend is built as a premium B2B SaaS application, featuring a split-screen landing page, live system telemetry, and an agent thought-process terminal.
+A LangGraph pipeline decides how to answer each question:
 
-## Tech Stack
+- **Your documents.** PDFs, text and Markdown files are split, embedded with Google Gemini and stored in a FAISS index. Answers cite the file they came from, and the passages used are shown under each answer.
+- **Your team.** A `team_config.yaml` roster is indexed alongside the documents, so questions like "who owns the payment gateway?" go to the right person.
+- **The web.** Questions about recent events go to Tavily web search instead of being guessed.
+- **The model alone.** Greetings and general questions go straight to the model.
 
-<div align="center">
+DeepSeek (through its OpenAI-compatible API) handles routing, relevance grading, query rewriting and the final answer.
 
-<table>
-<tr>
-<td><b>Layer</b></td>
-<td><b>Technology</b></td>
-</tr>
-<tr>
-<td>AI & GenAI</td>
-<td>LangChain, LangGraph, DeepSeek (V3), Google Gemini, Tavily, FAISS</td>
-</tr>
-<tr>
-<td>Backend</td>
-<td>FastAPI, Pydantic, MongoDB Atlas (Motor), JWT Bcrypt Auth</td>
-</tr>
-<tr>
-<td>Frontend</td>
-<td>Streamlit, Space Grotesk/Mono Typography, Custom CSS</td>
-</tr>
-<tr>
-<td>Security & LLMOps</td>
-<td>JWT RBAC, LangSmith, pip-audit, Regex Secret Scanner</td>
-</tr>
-</table>
+## Tech stack
 
-<br>
+| Layer | Technology |
+|---|---|
+| Pipeline | LangGraph, LangChain, DeepSeek chat, Google Gemini embeddings, FAISS, Tavily |
+| API | FastAPI, Pydantic, MongoDB (Motor), JWT + bcrypt |
+| Frontend | Streamlit (light and dark themes) |
+| Quality | pytest, pip-audit in GitHub Actions |
 
-<img src="https://skillicons.dev/icons?i=python" alt="Python" />
-<img src="https://skillicons.dev/icons?i=fastapi" alt="FastAPI" />
-<img src="https://skillicons.dev/icons?i=mongodb" alt="MongoDB" />
-<img src="https://skillicons.dev/icons?i=sqlite" alt="SQLite" />
-<img src="https://skillicons.dev/icons?i=aws" alt="AWS" />
-<br><br>
-<img src="https://skillicons.dev/icons?i=git" alt="Git" />
-<img src="https://skillicons.dev/icons?i=github" alt="GitHub" />
-<img src="https://skillicons.dev/icons?i=docker" alt="Docker" />
-
-</div>
-
-## Enterprise Architecture & UI Upgrades
-
-This repository includes production-grade, enterprise-level architectural implementations:
-
-1. **DeepSeek + Gemini Architecture (`src/llms/openai.py`):** Powered by DeepSeek (V3) for rapid state-machine generation and reasoning, paired with Google Gemini for high-dimensional FAISS vector embeddings. To prevent pipeline crashes on DeepSeek's strict `response_format` limits, structured outputs were bypassed in favor of standard text parsing to keep the agent flowing cleanly.
-2. **Premium SaaS UI (`streamlit_app/`):** A custom-built split-screen landing page with live system telemetry, Space Grotesk typography, and a Dark Emerald theme.
-3. **Agent Telemetry Terminal:** Real-time UI logging that displays the LangGraph state machine's execution steps (e.g., *Synthesizing, Untangling, Crunching*) to the user.
-4. **RAG Transparency:** Source citation badges and an "Inspect retrieved context" expander for every AI response, proving zero hallucination.
-5. **AppSec Security Suite:**
-   - **Security Headers Middleware:** Enforces CSP, HSTS, X-Frame-Options.
-   - **Secret Scanner:** Scans uploaded documents for AWS keys, JWTs, and Slack tokens before embedding, redacting them as `[REDACTED_SECRET]`.
-   - **Prompt Injection Guardrail:** A LangGraph node that blocks jailbreak attempts.
-   - **RBAC (`src/security/rbac.py`):** JWT-based Role-Based Access Control (admin > contributor > viewer).
-
-## System Architecture
+## How a question is answered
 
 ```text
-┌─────────────────────────────────────────────────────────────────┐
-│                    Streamlit Web Application                     │
-│  • Split-Screen Auth • Live Telemetry • Agent Terminal UI       │
-│  • Team Navigator Grid • Source Citation Badges                 │
-└───────────────────────────────────┬─────────────────────────────┘
-                                    ↓
-┌─────────────────────────────────────────────────────────────────┐
-│                    FastAPI Backend (Async)                       │
-│ ┌────────────────────┐ ┌────────────────────┐ ┌──────────────┐ │
-│ │ Security Headers   │ │ RBAC (JWT verify)  │ │ Rate Limiter │ │
-│ └────────────────────┘ └────────────────────┘ └──────────────┘ │
-│ ┌─────────────────────────────────────────────────────────────┐ │
-│ │                   REST API Endpoints                         │ │
-│ │  POST /api/rag/query • POST /api/rag/documents/upload       │ │
-│ └─────────────────────────────────────────────────────────────┘ │
-└───────────────────────────────────┬─────────────────────────────┘
-                                    ↓
-┌─────────────────────────────────────────────────────────────────┐
-│                    LangGraph Orchestration                       │
-│ ┌─────────┐    ┌──────────┐    ┌─────────┐    ┌──────────┐     │
-│ │Guardrail│ -> │ Classify │ -> │ Router  │ -> │ Pipeline │     │
-│ └─────────┘    └──────────┘    └─────────┘    └──────────┘     │
-└───────────────────────────────────┬─────────────────────────────┘
-          ↓                 ↓                 ↓
-┌─────────────────┐ ┌──────────────┐ ┌──────────────────┐
-│  Retriever      │ │  Primary LLM │ │  Web Search      │
-│  (FAISS + Gemini│ │  (DeepSeek)  │ │  (Tavily)        │
-│   Embeddings)   │ │              │ │                  │
-└─────────────────┘ └──────────────┘ └──────────────────┘
-          ↓
-┌─────────────────────────────────────────────────────────────────┐
-│                    MongoDB Atlas (Cloud)                         │
-│       Persistent User Auth & Chat History Isolation             │
-└─────────────────────────────────────────────────────────────────┘
+Streamlit app ──HTTPS + JWT──> FastAPI  /api/rag/query
+                                  │
+                                  ▼
+                 ┌──────────── LangGraph ────────────┐
+                 │ guardrail ── blocks prompt         │
+                 │    │         injection attempts    │
+                 │    ▼                               │
+                 │ classify ─┬─> retriever ─┐         │
+                 │           ├─> team nav  ─┤         │
+                 │           │              ▼         │
+                 │           │      grade ── rewrite  │
+                 │           │        │   (at most 2) │
+                 │           ├─> web search           │
+                 │           │        ▼               │
+                 │           │     generate           │
+                 │           └─> general model        │
+                 └────────────────────────────────────┘
+                                  │
+            MongoDB: users and per-user chat history · FAISS: documents and team roster
 ```
 
-## Project Structure
+## Security
+
+- **Sign-in required.** Every `/api/rag` endpoint needs a JWT from `/api/auth/login`. Tokens expire (12 hours by default) and chat history is stored per user.
+- **Prompt-injection guardrail.** A pattern-based node runs before classification and stops known injection phrasings.
+- **Secret redaction.** Uploaded documents are scanned for credentials (AWS keys, tokens, private-key headers and more) and the matches are replaced with `[REDACTED_SECRET]` before anything is embedded.
+- **Upload limits.** Only `.pdf`, `.txt` and `.md` files are accepted for documents (`.yaml` for the team roster), up to 10 MB each.
+- **Security headers.** API responses carry CSP, HSTS, X-Frame-Options and related headers.
+
+## Project structure
 
 ```text
 LumanGuide/
 ├── data/
-│   └── team_config.yaml         # Contextual Team Navigator SME list
+│   └── team_config.yaml         # Team roster for the navigator (indexed on startup)
 ├── src/
-│   ├── main.py                  # FastAPI app entry & middleware setup
+│   ├── main.py                  # FastAPI app, startup, middleware
 │   ├── api/
-│   │   ├── routes.py            # RAG query, document, and team endpoints
-│   │   └── auth.py              # Login, Signup, JWT & Bcrypt generation
-│   ├── core/
-│   │   ├── config.py            # Settings loader
-│   │   ├── logger.py            # Logging setup
-│   │   └── telemetry.py         # LangSmith LLMOps tracing
-│   ├── db/
-│   │   └── mongo_client.py      # MongoDB Atlas async client (Motor)
-│   ├── llms/
-│   │   ├── openai.py            # DeepSeek + Gemini Initialization
-│   │   └── router.py            # NVIDIA NIM fallback router
+│   │   ├── auth.py              # Sign-up, login, JWT verification
+│   │   └── routes.py            # /api/rag endpoints
+│   ├── config/
+│   │   ├── prompts.yaml         # Prompts for routing, grading, rewriting and answers
+│   │   └── settings.py          # Prompt loader
+│   ├── db/mongo_client.py       # MongoDB client
+│   ├── llms/openai.py           # DeepSeek chat model
+│   ├── memory/chat_history_mongo.py
+│   ├── models/                  # Request and graph state models
+│   ├── navigator/team_loader.py # team_config.yaml -> documents
 │   ├── rag/
-│   │   ├── graph_builder.py     # LangGraph state machine construction
-│   │   ├── guardrail_node.py    # Prompt injection defense
-│   │   ├── multimodal_ingestor.py # GPT-4o Vision PDF processing
-│   │   ├── retriever_setup.py   # FAISS vector store setup
-│   │   ├── document_upload.py   # Document processing & secret scanning
-│   │   └── reAct_agent.py       # ReAct agent setup
+│   │   ├── graph_builder.py     # The LangGraph pipeline
+│   │   ├── guardrail_node.py    # Prompt-injection checks
+│   │   ├── retriever_setup.py   # FAISS index and Gemini embeddings
+│   │   └── document_upload.py   # Text extraction, redaction, chunking
 │   ├── security/
-│   │   ├── headers_middleware.py# CSP, HSTS, X-Frame-Options
-│   │   ├── rbac.py              # JWT RBAC (admin/contributor/viewer)
-│   │   └── secret_scanner.py    # Regex secret detection & redaction
-│   └── tools/
-│       ├── common_tools.py      # Shared utilities
-│       ├── graph_tools.py       # Graph routing logic
-│       └── slack_tool.py        # Agentic Slack notification tool
+│   │   ├── headers_middleware.py
+│   │   └── secret_scanner.py
+│   └── tools/graph_tools.py     # Routing between graph nodes
 ├── streamlit_app/
-│   ├── Home.py                  # Split-screen SaaS landing & auth page
-│   ├── pages/
-│   │   └── Chat.py              # Chat interface, telemetry terminal, UI
-│   ├── components/
-│   │   └── team_graph.py        # Interactive team graph logic
-│   └── utils/
-│       ├── api_client.py        # Backend HTTP client
-│       └── theme.py             # Dark Emerald CSS & Space Grotesk fonts
-├── tests/
-│   └── eval_pipeline.py         # RAGAS automated evaluation script
-├── .env.example                 # Environment variable template
-├── requirements.txt             # Python dependencies
-└── README.md                    # This file
+│   ├── Home.py                  # Landing page and sign-in
+│   ├── pages/Chat.py            # Workspace: chat, uploads, team
+│   └── utils/                   # API client and theme
+├── tests/                       # pytest suite (no API keys needed)
+├── .env.example
+├── requirements.txt             # Pinned runtime dependencies
+└── requirements-dev.txt         # Adds pytest and test doubles
 ```
 
-## Getting Started
+## Getting started
 
-### Prerequisites
-- **Python 3.12+** 
-- API Keys: DeepSeek (Primary LLM), Google Gemini (for Embeddings), Tavily (for Search)
-- MongoDB Atlas connection string (for cloud auth & history)
+You need Python 3.12, a MongoDB connection string (local or Atlas), and API keys for DeepSeek and Google Gemini. Tavily is optional.
 
-### Installation
-
-1. **Clone the repository:**
+1. **Clone and install**
    ```bash
    git clone https://github.com/Nilesh1735/LumanGuide-Onboarding-Illuminated.git
    cd LumanGuide-Onboarding-Illuminated
-   ```
-
-2. **Create and activate a virtual environment:**
-   ```powershell
    python -m venv venv
-   .\venv\Scripts\Activate.ps1
    ```
-
-3. **Install dependencies:**
+   Activate the environment (`.\venv\Scripts\Activate.ps1` on Windows, `source venv/bin/activate` elsewhere), then:
    ```bash
    pip install -r requirements.txt
    ```
 
-## Environment Configuration
+2. **Configure.** Copy `.env.example` to `.env` and fill in the keys. Set `JWT_SECRET` to a long random string; without it, everyone is signed out whenever the API restarts.
 
-Create a `.env` file in the project root. **Never commit this file.**
+3. **Run the API** (first terminal)
+   ```bash
+   python -m uvicorn src.main:app --reload --port 8000
+   ```
+   On first start it indexes `data/team_config.yaml` so the team navigator works straight away.
 
-```env
-# --- Core AI Configuration ---
-DEEPSEEK_API_KEY=your_deepseek_key_here
-GOOGLE_API_KEY=AIzaSyYOUR_GEMINI_KEY
-TAVILY_API_KEY=tvly-YOUR_TAVILY_KEY
+4. **Run the app** (second terminal)
+   ```bash
+   python -m streamlit run streamlit_app/Home.py
+   ```
+   Open http://localhost:8501, create an account and start asking questions. If the API runs elsewhere, set `BACKEND_URL`.
 
-# --- Database (MongoDB Atlas) ---
-MONGO_URI=mongodb+srv://username:password@cluster.mongodb.net/?retryWrites=true&w=majority
+## Tests
 
-# --- Security & RBAC ---
-JWT_SECRET=YOUR_SUPER_SECRET_JWT_KEY_HERE
-JWT_ALGORITHM=HS256
+The suite runs the real FastAPI app and LangGraph pipeline. Only the paid services and MongoDB are swapped for local stand-ins, so no keys are needed.
 
-# --- LLMOps (LangSmith) ---
-LANGCHAIN_TRACING_V2=true
-LANGCHAIN_API_KEY=lsv2_pt_YOUR_LANGSMITH_KEY
-LANGCHAIN_PROJECT=lumanguide
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-## Running the Application
-
-You need two terminal windows (both with the virtual environment activated).
-
-**Terminal 1: Start the FastAPI Backend**
-```powershell
-python -m uvicorn src.main:app --reload --port 8000
-```
-*Wait until you see `INFO: Application startup complete.`*
-
-**Terminal 2: Start the Streamlit Frontend**
-```powershell
-python -m streamlit run streamlit_app/Home.py
-```
-
-Access the application at `http://localhost:8501`.
+It covers sign-up and login, token expiry, per-user chat history, the guardrail, the cap on query rewrites, source citations, upload limits and secret redaction. GitHub Actions runs it on every push, along with `pip-audit`.
 
 ## Connect With Me
 
