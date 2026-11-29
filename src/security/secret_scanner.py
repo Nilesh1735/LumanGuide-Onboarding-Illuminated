@@ -248,11 +248,11 @@ def scan_document_for_secrets(text: str) -> ScanResult:
             )
 
     if matches:
+        # Log pattern names only: even a prefix of a secret should not reach the logs.
         logger.warning(
-            "Secret scanner detected %d credential pattern(s) in document text. "
-            "Affected text has been redacted. Matches: %s",
+            "Secret scanner redacted %d credential(s) from document text: %s",
             len(matches),
-            matches,
+            sorted({m["pattern"] for m in matches}),
         )
 
     return ScanResult(text=redacted_text, matches=matches)

@@ -52,6 +52,8 @@ HSTS_PRELOAD = os.getenv("HSTS_PRELOAD", "false").strip().lower() == "true"
 # Content-Security-Policy. This baseline policy restricts resource loading to
 # the same origin and whitelists the Streamlit WebSocket endpoint. Adjust
 # script-src and connect-src to match your deployment.
+# HTTP servers (h11, which uvicorn uses by default) reject header values with
+# leading or trailing whitespace, so the policy is stripped before use.
 CSP_POLICY = os.getenv(
     "CSP_POLICY",
     (
@@ -63,9 +65,9 @@ CSP_POLICY = os.getenv(
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
-        "object-src 'none'; "
+        "object-src 'none'"
     ),
-)
+).strip().rstrip(";").strip()
 
 # X-Frame-Options value. "DENY" prevents all framing. "SAMEORIGIN" allows
 # framing by the same origin (required if the app embeds itself).
@@ -140,7 +142,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
 
         # --- Inject security headers on every response. ---
-        response.headers["Content-Security-Policy"] = CSP_POLICY
+        # FastAPI's interactive docs load Swagger/ReDoc from a CDN, which the
+        # strict policy would block, so those two pages are left without CSP.
+        if request.url.path not in ("/docs", "/redoc"):
+            response.headers["Content-Security-Policy"] = CSP_POLICY
         response.headers["X-Frame-Options"] = X_FRAME_OPTIONS
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = REFERRER_POLICY

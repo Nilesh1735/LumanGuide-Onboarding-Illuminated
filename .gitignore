@@ -1,6 +1,7 @@
 .env
 .env.local
 venv/
+.venv/
 env/
 ENV/
 __pycache__/
@@ -13,7 +14,7 @@ __pycache__/
 *.log
 *.sqlite
 *.db
-lumanguide.db
-description.txt
+.pytest_cache/
 
-description.txt
+# Uploaded content and a pickled index; never commit or load one from elsewhere.
+data/faiss_index/

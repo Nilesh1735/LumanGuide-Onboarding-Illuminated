@@ -1,279 +1,204 @@
-import importlib
-import streamlit as st
-import utils.api_client as api_client
-from utils.theme import get_custom_css
-from streamlit_feedback import streamlit_feedback
+import html
 import re
-import time
-import concurrent.futures
+import uuid
+from collections import Counter
 
-api_client = importlib.reload(api_client)
+import streamlit as st
 
-st.set_page_config(page_title="LumanGuide Workspace", layout="wide", initial_sidebar_state="expanded")
-st.markdown(get_custom_css(), unsafe_allow_html=True)
+from utils import api_client
+from utils.theme import ICON_PATH, apply_theme, brand
 
-if "show_logout_confirm" not in st.session_state:
-    st.session_state.show_logout_confirm = False
+st.set_page_config(
+    page_title="LumanGuide · Workspace",
+    page_icon=str(ICON_PATH),
+    layout="wide",
+    initial_sidebar_state="auto",  # open on desktop, tucked away on phones
+)
 
-# --- Top Header Area ---
-col_title, col_clear, col_logout = st.columns([7, 1.5, 1.5])
-with col_title:
-    st.markdown("## LumanGuide Workspace")
+if not st.session_state.get("jwt_token"):
+    st.switch_page("Home.py")
 
-with col_clear:
-    if st.button("Clear Chat", use_container_width=True):
-        st.session_state.chat_history = []
-        st.session_state.session_id = f"{st.session_state.get('login_user', 'user')}_{int(time.time())}"
+apply_theme("chat")
+
+TOKEN = st.session_state["jwt_token"]
+st.session_state.setdefault("chat_id", uuid.uuid4().hex)
+st.session_state.setdefault("messages", [])
+
+SOURCE_TAG = re.compile(r"\[Source:\s*(.*?)\]")
+SUGGESTIONS = [
+    ("Find an owner", "Who owns the payment gateway?"),
+    ("Summarize a document", "Summarize my latest upload"),
+    ("Search the web", "What's new in LangGraph?"),
+]
+AVATARS = {"user": ":material/person:", "assistant": str(ICON_PATH)}
+
+
+def sign_out(message: str | None = None) -> None:
+    for key in list(st.session_state.keys()):
+        del st.session_state[key]
+    if message:
+        st.session_state["flash"] = message
+    st.switch_page("Home.py")
+
+
+def check_session(result: dict) -> dict:
+    """An expired or invalid token ends the session instead of failing every request."""
+    if not result["ok"] and result.get("status") == 401:
+        sign_out("Your session expired. Please log in again.")
+    return result
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def load_team(token: str) -> dict:
+    return api_client.team_status(token)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def load_documents(token: str) -> dict:
+    return api_client.list_documents(token)
+
+
+def source_label(metadata: dict) -> str:
+    if metadata.get("source"):
+        return metadata["source"]
+    # Team profiles carry no file name; answers cite them as team_config.yaml.
+    return "team_config.yaml" if metadata.get("doc_type") == "team_profile" else "untitled"
+
+
+def refresh_sidebar_data() -> None:
+    load_team.clear()
+    load_documents.clear()
+
+
+# --- Sidebar -----------------------------------------------------------------
+
+with st.sidebar:
+    brand()
+    st.caption(f"Signed in as **{st.session_state.get('username', 'you')}**")
+    new_chat_col, sign_out_col = st.columns(2)
+    if new_chat_col.button("New chat", width="stretch"):
+        st.session_state["messages"] = []
+        st.session_state["chat_id"] = uuid.uuid4().hex
         st.rerun()
+    if sign_out_col.button("Sign out", width="stretch"):
+        sign_out()
 
-with col_logout:
-    if st.button("Log out", use_container_width=True):
-        st.session_state.show_logout_confirm = True
+    st.divider()
+    st.markdown('<p class="lg-side-label">Add to the knowledge base</p>', unsafe_allow_html=True)
+    with st.form("upload", clear_on_submit=True, border=False):
+        uploaded = st.file_uploader(
+            "Document",
+            type=["pdf", "txt", "md", "yaml", "yml"],
+            help="PDF, text or Markdown files are indexed for search. A team_config.yaml updates the team navigator.",
+        )
+        description = st.text_input("Description (optional)", max_chars=300, placeholder="e.g. Payments on-call runbook")
+        submitted = st.form_submit_button("Add to knowledge base", width="stretch")
+    if submitted:
+        if uploaded is None:
+            st.warning("Choose a file first.")
+        else:
+            is_team_config = uploaded.name.lower().endswith((".yaml", ".yml"))
+            with st.spinner(f"Indexing {uploaded.name}…"):
+                if is_team_config:
+                    result = check_session(api_client.upload_team_config(uploaded, TOKEN))
+                else:
+                    label = description.strip() or uploaded.name
+                    result = check_session(api_client.upload_document(uploaded, label, TOKEN))
+            if result["ok"]:
+                refresh_sidebar_data()
+                st.success(f"Indexed {uploaded.name}.")
+            else:
+                st.error(f"Couldn't index {uploaded.name}: {result['error']}")
 
-if st.session_state.show_logout_confirm:
-    with st.container(border=True):
-        # Use custom HTML for the warning box to apply the Emerald theme
-        st.markdown('<div class="logout-confirm-box">Are you sure you want to log out?</div>', unsafe_allow_html=True)
-        col_confirm, col_cancel = st.columns(2)
-        with col_confirm:
-            if st.button("Yes, log out", type="primary", use_container_width=True):
-                for key in list(st.session_state.keys()):
-                    del st.session_state[key]
-                st.switch_page("Home.py")
-        with col_cancel:
-            if st.button("Cancel", use_container_width=True):
-                st.session_state.show_logout_confirm = False
+    st.divider()
+    st.markdown('<p class="lg-side-label">Indexed sources</p>', unsafe_allow_html=True)
+    docs = check_session(load_documents(TOKEN))
+    if docs["ok"]:
+        sources = Counter(source_label(d.get("metadata") or {}) for d in docs["data"].get("documents", []))
+        if sources:
+            for name, chunks in sources.most_common():
+                st.caption(f"{name} · {chunks} {'passage' if chunks == 1 else 'passages'}")
+        else:
+            st.caption("Nothing indexed yet. Upload a document to get started.")
+    else:
+        st.caption(f"Couldn't load sources: {docs['error']}")
+
+    st.divider()
+    st.markdown('<p class="lg-side-label">Team</p>', unsafe_allow_html=True)
+    team = check_session(load_team(TOKEN))
+    members = team["data"].get("members", []) if team["ok"] else []
+    if members:
+        st.caption("Ask the navigator about someone:")
+        for name in members:
+            if st.button(name, key=f"member_{name}", width="stretch"):
+                st.session_state["pending_prompt"] = f"Who is {name} and what do they work on?"
+                st.rerun()
+    elif team["ok"]:
+        st.caption("No team loaded. Upload a team_config.yaml to enable the navigator.")
+    else:
+        st.caption(f"Couldn't load the team: {team['error']}")
+
+
+# --- Conversation --------------------------------------------------------------
+
+def render_answer(message: dict) -> None:
+    if message.get("error"):
+        st.error(message["content"])
+        return
+    st.markdown(message["content"])
+    if message.get("sources"):
+        pills = "".join(f'<span class="lg-pill">{html.escape(s)}</span>' for s in message["sources"])
+        st.markdown(f'<div class="lg-sources">{pills}</div>', unsafe_allow_html=True)
+    context = message.get("context") or []
+    if context:
+        with st.expander(f"Sources ({len(context)} passages)"):
+            for i, chunk in enumerate(context):
+                if i:
+                    st.divider()
+                st.caption(chunk.get("source", "unknown"))
+                st.markdown(chunk.get("snippet", ""))
+
+
+messages = st.session_state["messages"]
+prompt = st.chat_input("Ask about your docs, code or team…")
+if "pending_prompt" in st.session_state:
+    prompt = st.session_state.pop("pending_prompt")
+
+if not messages and not prompt:
+    st.markdown(
+        '<div class="lg-empty"><h2>What do you want to know?</h2>'
+        "<p>Ask about your documents, find who owns something, or search the web.</p></div>",
+        unsafe_allow_html=True,
+    )
+    for column, (label, text) in zip(st.columns(len(SUGGESTIONS)), SUGGESTIONS):
+        with column:
+            if st.button(f"**{label}**  \n{text}", key=f"suggest_{label}", width="stretch"):
+                st.session_state["pending_prompt"] = text
                 st.rerun()
 
-if "session_id" not in st.session_state or "jwt_token" not in st.session_state:
-    st.warning("Please log in first.")
-    st.stop()
-
-# --- Sidebar Area ---
-with st.sidebar:
-    st.markdown("## Navigation")
-    
-    with st.container(border=True):
-        st.markdown("#### Data Ingestion")
-        uploaded_file = st.file_uploader("Upload a PDF or TXT file", type=["pdf", "txt"])
-        file_description = None
-        
-        if uploaded_file:
-            file_description = st.text_input("Describe your document (required)", max_chars=300, placeholder="E.g. Engineering runbooks")
-            if "uploaded_files" not in st.session_state:
-                st.session_state.uploaded_files = {}
-
-            file_key = f"{uploaded_file.name}_{file_description}"
-
-            if file_description:
-                if file_key not in st.session_state.uploaded_files:
-                    upload_result = api_client.document_upload_rag(uploaded_file, file_description, st.session_state["jwt_token"])
-                    upload_ok = upload_result.get("ok", False) if isinstance(upload_result, dict) else upload_result is True
-                    if upload_ok:
-                        st.success(f"Uploaded: {uploaded_file.name}")
-                        st.session_state.uploaded_files[file_key] = True
-                    else:
-                        detail = upload_result.get("error", "Unknown upload error") if isinstance(upload_result, dict) else "Unknown upload error"
-                        st.error(f"Document upload failed: {uploaded_file.name}. {detail}")
-            else:
-                st.warning("Please describe your document before uploading.")
-
-    st.divider()
-
-    with st.container(border=True):
-        st.markdown("#### Context Controls")
-        use_latest = st.checkbox("Force query on latest upload", value=False)
-
-    st.divider()
-
-    with st.container(border=True):
-        st.markdown("#### Team Navigator Map")
-        try:
-            nav_status = api_client.get_team_status()
-        except Exception:
-            nav_status = None
-
-        if isinstance(nav_status, dict) and nav_status.get("navigator_loaded"):
-            st.success(f"Team data active: {nav_status.get('member_count', 0)} SME(s)")
-            members = nav_status.get("members", [])
-            
-            if members:
-                st.caption("Click a member to query the agent:")
-                cols = st.columns(2)
-                for idx, m in enumerate(members):
-                    with cols[idx % 2]:
-                        if st.button(m, key=f"team_btn_{m}", use_container_width=True):
-                            st.session_state["pending_input"] = f"Tell me about {m} and their projects."
-                            st.rerun()
+for message in messages:
+    with st.chat_message(message["role"], avatar=AVATARS[message["role"]]):
+        if message["role"] == "assistant":
+            render_answer(message)
         else:
-            st.info("Team map uninitialized.")
+            st.markdown(message["content"])
 
-    st.divider()
-
-    with st.container(border=True):
-        st.markdown("#### Document Picker")
-        persisted_resp = api_client.get_persisted_docs()
-        persisted_docs = persisted_resp.get("documents", []) if isinstance(persisted_resp, dict) and persisted_resp.get("ok") else []
-
-        doc_choices = [f"{d['index']}: {d['snippet'][:80].replace(chr(10),' ')}" for d in persisted_docs]
-        selected_doc_index = None
-        if doc_choices:
-            sel = st.selectbox("Select document", ["(none - use default search)"] + doc_choices)
-            if sel and sel != "(none - use default search)":
-                try:
-                    selected_doc_index = int(sel.split(":", 1)[0])
-                except Exception:
-                    selected_doc_index = None
+if prompt:
+    messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user", avatar=AVATARS["user"]):
+        st.markdown(prompt)
+    with st.chat_message("assistant", avatar=AVATARS["assistant"]):
+        with st.spinner("Searching your knowledge base…"):
+            result = check_session(api_client.ask(prompt, st.session_state["chat_id"], TOKEN))
+        if result["ok"]:
+            content = result["content"] or "No answer was returned."
+            reply = {
+                "role": "assistant",
+                "content": SOURCE_TAG.sub("", content).strip(),
+                "sources": list(dict.fromkeys(SOURCE_TAG.findall(content))),
+                "context": result.get("context", []),
+            }
         else:
-            st.caption("No persisted documents found.")
-
-
-# --- Main Content Area ---
-main_col, feed_col = st.columns([7, 3])
-
-with main_col:
-    if "chat_history" not in st.session_state:
-        st.session_state.chat_history = []
-
-    with st.container(border=True, height=500):
-        st.markdown("### Conversation History Log")
-        
-        # --- EMPTY STATE UI (SUGGESTION CARDS) ---
-        if not st.session_state.chat_history:
-            st.markdown("Select a prompt below to explore the agent's capabilities, or type your own question above.")
-            st.write("")
-            
-            prompts = [
-                ("TEAM NAVIGATOR", "Who is the SME for the payment-gateway?"),
-                ("DOCUMENT RAG", "Summarize the latest engineering runbook"),
-                ("WEB SEARCH", "Search the web for LangGraph best practices")
-            ]
-            
-            p_cols = st.columns(3)
-            for i, (category, prompt_text) in enumerate(prompts):
-                with p_cols[i]:
-                    with st.container(border=True):
-                        st.caption(category)
-                        if st.button(prompt_text, key=f"suggest_{i}", use_container_width=True):
-                            st.session_state["pending_input"] = prompt_text
-                            st.rerun()
-        
-        # --- CHAT HISTORY RENDERING ---
-        else:
-            for i, item in enumerate(st.session_state.chat_history):
-                if isinstance(item, (list, tuple)) and len(item) >= 2:
-                    role = item[0]
-                    text = item[1]
-                    sources = item[2] if len(item) >= 3 else []
-                    context_chunks = item[3] if len(item) >= 4 else []
-                    
-                    if isinstance(sources, str):
-                        sources = [sources]
-                    
-                    with st.chat_message(role):
-                        st.markdown(text)
-                        
-                        # Render Source Citation Badges (Emerald color)
-                        if sources:
-                            badges_html = "<div style='margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;'>"
-                            for s in sources:
-                                badges_html += f"""
-                                <span style='background-color: #1c1c1c; color: #10b981; padding: 4px 12px; border-radius: 12px; font-size: 0.75em; border: 1px solid #333333;'>
-                                    {s}
-                                </span>
-                                """
-                            badges_html += "</div>"
-                            st.markdown(badges_html, unsafe_allow_html=True)
-                        
-                        if context_chunks:
-                            with st.expander(f"Inspect retrieved context ({len(context_chunks)} chunks)", expanded=False):
-                                for chunk in context_chunks:
-                                    st.markdown(f"**Source:** `{chunk.get('source', 'unknown')}`")
-                                    st.info(chunk.get('snippet', 'No snippet available.'))
-                                    st.divider()
-
-                        if role == "assistant":
-                            if i == len(st.session_state.chat_history) - 1:
-                                feedback = streamlit_feedback(
-                                    feedback_type="thumbs",
-                                    optional_text_label="[Optional] Provide feedback to improve the AI",
-                                    key=f"feedback_{i}",
-                                    align="flex-start"
-                                )
-                                if feedback:
-                                    st.session_state.last_feedback = feedback
-                                    if feedback.get("score") in ["👍", "👎"]:
-                                        st.toast("Feedback recorded! Thank you.", icon="📝")
-
-    # Handle input from chat box OR from suggestion/graph click
-    user_input = st.chat_input("Ask about legacy code, team structures, or documentation...", key="chat_input")
-    
-    if "pending_input" in st.session_state:
-        user_input = st.session_state.pop("pending_input")
-
-    if user_input:
-        st.session_state.chat_history.append(("user", user_input))
-        
-        loading_words = [
-            "Pondering", "Mulling", "Contemplating", "Cogitating", "Deliberating", "Ruminating", "Musing", "Considering",
-            "Brewing", "Marinating", "Percolating", "Simmering", "Stewing", "Baking", "Cooking",
-            "Synthesizing", "Assembling", "Calibrating", "Orchestrating", "Untangling", "Wrangling", "Crunching",
-            "Noodling", "Vibing", "Puttering", "Moseying", "Herding"
-        ]
-        
-        with st.status("Initializing query...", expanded=True) as status:
-            st.write("Parsing vector embeddings...")
-            
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                future = executor.submit(
-                    api_client.query_backend, 
-                    user_input, 
-                    st.session_state["session_id"], 
-                    st.session_state["jwt_token"], 
-                    None
-                )
-                
-                idx = 0
-                while not future.done():
-                    word = loading_words[idx % len(loading_words)]
-                    status.update(label=f"{word} query...")
-                    time.sleep(0.8)
-                    idx += 1
-                
-                response = future.result()
-            
-            if isinstance(response, dict) and "content" in response:
-                content = response.get("content", "Error: No content returned.")
-                context_chunks = response.get("retrieved_context", [])
-                
-                if "Error" in content:
-                    st.write("Execution failed.")
-                    st.session_state.chat_history.append(("assistant", content, [], []))
-                else:
-                    st.write("Synthesizing final response...")
-                    sources = re.findall(r'\[Source:\s*(.*?)\]', content)
-                    clean_response = re.sub(r'\[Source:\s*.*?\]', '', content).strip()
-                    
-                    st.session_state.chat_history.append(("assistant", clean_response, sources, context_chunks))
-            else:
-                st.session_state.chat_history.append(("assistant", "Error: Invalid response from backend.", [], []))
-            
-            status.update(label="Execution Complete", state="complete", expanded=False)
-        
-        st.rerun()
-
-with feed_col:
-    with st.container(border=True):
-        st.markdown("### System Feed & Status")
-        st.markdown(
-            """
-            <div style='text-align: center; margin-bottom: 12px;'>
-                <span class='custom-badge'>SaaS System Nominal</span>
-            </div>
-            <p style='font-size: 0.9em; margin-bottom: 4px; font-weight: 600;'>New Update Released!</p>
-            <p style='font-size: 0.85em; color: #696482; line-height: 1.4;'>
-                The <b>Socratic Onboarding Engine</b> has been initialized. You can now verify and execute isolated code evaluations safely.
-            </p>
-            """, 
-            unsafe_allow_html=True
-        )
+            reply = {"role": "assistant", "content": f"Couldn't get an answer: {result['error']}", "error": True}
+        render_answer(reply)
+    messages.append(reply)

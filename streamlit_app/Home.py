@@ -1,183 +1,116 @@
-import importlib
-import os
+import re
+import uuid
+
 import streamlit as st
-import requests
-import utils.api_client as api_client
-from utils.theme import get_custom_css
 
-api_client = importlib.reload(api_client)
+from utils import api_client
+from utils.theme import ICON_PATH, apply_theme, brand
 
-# Build an absolute path to the favicon to guarantee Render finds it
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FAVICON_PATH = os.path.join(BASE_DIR, "assets", "lumanguide_icon.svg")
+st.set_page_config(
+    page_title="LumanGuide · Onboarding answers from your own docs",
+    page_icon=str(ICON_PATH),
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
-st.set_page_config(page_title="LumanGuide | Welcome", page_icon=FAVICON_PATH, layout="wide")
+# Signed-in visitors go straight to the workspace.
+if st.session_state.get("jwt_token"):
+    st.switch_page("pages/Chat.py")
 
-# Apply the unified reference palette
-st.markdown(get_custom_css(page="home"), unsafe_allow_html=True)
+apply_theme("landing")
 
-def is_success(response):
-    if isinstance(response, dict):
-        return response.get("ok", False)
-    return response is True
+CHECK = (
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M20 6 9 17l-5-5"/></svg>'
+)
+FEATURES = [
+    ("Ask your documents", "Upload PDFs and text files. Answers name the file they came from, and you can open the passages used."),
+    ("Find the right person", "The team navigator reads your team config and points you to the owner or subject-matter expert."),
+    ("Search the web when it has to", "Questions about recent events go to web search instead of being guessed."),
+]
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-def error_message(response, fallback):
-    if isinstance(response, dict):
-        return response.get("detail") or response.get("error", fallback)
-    if response is False:
-        return "The API client returned False without details. Restart Streamlit so it reloads utils/api_client.py."
-    return fallback
 
-# Wrap the API call in a try-except block to prevent crashes when backend is down
-try:
-    if "api_token" not in st.session_state:
-        st.session_state["api_token"] = api_client.get_api_token()
-    st.session_state["api_initialized"] = True
-except requests.exceptions.ConnectionError:
-    st.session_state["api_initialized"] = False
+def start_session(token: str, username: str) -> None:
+    st.session_state["jwt_token"] = token
+    st.session_state["username"] = username
+    st.session_state["chat_id"] = uuid.uuid4().hex
+    st.session_state["messages"] = []
+    st.switch_page("pages/Chat.py")
 
-if st.session_state.get("api_initialized"):
-    if "jwt_token" not in st.session_state:
-        
-        # --- NATIVE STREAMLIT SPLIT SCREEN LAYOUT ---
-        left_col, right_col = st.columns([1.2, 0.8], gap="large")
-        
-        # LEFT COLUMN: Pitch & Telemetry
-        with left_col:
-            st.markdown("""
-            <h1 class="brand-title">LumanGuide</h1>
-            <p class="brand-subtitle">Onboarding, Illuminated.</p>
-            
-            <div class="capabilities">
-                <div class="cap-item"><span class="cap-dot"></span> State-Driven Adaptive RAG</div>
-                <div class="cap-item"><span class="cap-dot"></span> AppSec & JWT Secured Infrastructure</div>
-                <div class="cap-item"><span class="cap-dot"></span> Multi-Cloud LLM Fallback Architecture</div>
-                <div class="cap-item"><span class="cap-dot"></span> Built on LangGraph & FastAPI</div>
-            </div>
-            """, unsafe_allow_html=True)
-            
-            st.write("")
-            
-            # Live Telemetry Terminal
-            try:
-                status = api_client.get_team_status()
-                nav_status = "Online" if status.get("navigator_loaded") else "Offline"
-                sme_count = status.get("member_count", 0)
-                
-                st.markdown(f"""
-                <div class="terminal-box">
-                    <div class="terminal-header">SYSTEM TELEMETRY</div>
-                    <div class="terminal-line">> System Status: <span class="ok-text">Nominal</span></div>
-                    <div class="terminal-line">> Vector DB: FAISS (<span class="ok-text">Online</span>)</div>
-                    <div class="terminal-line">> LLM Router: <span class="ok-text">Active</span></div>
-                    <div class="terminal-line">> Team Navigator: {sme_count} SMEs loaded</div>
-                </div>
-                """, unsafe_allow_html=True)
-            except Exception:
-                st.markdown("""
-                <div class="terminal-box">
-                    <div class="terminal-header">SYSTEM TELEMETRY</div>
-                    <div class="terminal-line">> System Status: <span class="err-text">Offline</span></div>
-                </div>
-                """, unsafe_allow_html=True)
-                
-        # RIGHT COLUMN: Auth Box
-        with right_col:
-            with st.container(border=True):
-                tab1, tab2 = st.tabs(["Log in", "Sign up"])
 
-                with tab1:
-                    st.subheader("Log in to your workspace")
-                    login_username = st.text_input("Username or Email", key="login_user", placeholder="Enter your username or email")
-                    login_password = st.text_input("Password", type="password", key="login_pass", placeholder="Enter your password")
+brand()
+left, right = st.columns([1.15, 0.85], gap="large")
 
-                    st.write("") # Margin spacing
-                    if st.button("Log in", width="stretch", type="primary"):
-                        auth_response = api_client.login_user(login_username, login_password, st.session_state["api_token"])
+with left:
+    features = "".join(
+        f'<li>{CHECK}<div><div class="t">{title}</div><div class="d">{body}</div></div></li>'
+        for title, body in FEATURES
+    )
+    online = api_client.backend_online()
+    status = (
+        '<span class="lg-status"><span class="lg-dot"></span>Backend connected</span>'
+        if online
+        else f'<span class="lg-status"><span class="lg-dot off"></span>Can\'t reach the backend at {api_client.BASE_URL}</span>'
+    )
+    st.markdown(
+        f"""
+        <h1 class="lg-h1">Onboarding answers, <span class="lg-soft">grounded in your own docs.</span></h1>
+        <p class="lg-lead">LumanGuide searches your runbooks and design docs, tells you who owns what,
+        and shows the sources behind every answer.</p>
+        <ul class="lg-features">{features}</ul>
+        {status}
+        """,
+        unsafe_allow_html=True,
+    )
 
-                        if is_success(auth_response) and isinstance(auth_response, dict) and auth_response.get("token"):
-                            st.session_state["jwt_token"] = auth_response.get("token")
-                            st.session_state["session_id"] = login_username
-                            st.rerun()
-                        else:
-                            st.error(error_message(auth_response, "Invalid credentials."))
-                            if isinstance(auth_response, dict) and auth_response.get("attempts"):
-                                with st.expander("Diagnostic details", expanded=True):
-                                    for line in auth_response.get("attempts", []):
-                                        st.write(line)
-
-                with tab2:
-                    st.subheader("Create a new account")
-                    signup_username = st.text_input("Choose a username", key="signup_user", placeholder="Your username")
-                    signup_email = st.text_input("Email", key="signup_email", placeholder="your@email.com")
-                    signup_password = st.text_input("Choose a password", type="password", key="signup_pass", placeholder="Minimum 6 characters")
-
-                    st.write("") # Margin spacing
-                    if st.button("Sign up", width="stretch", type="primary"):
-                        if signup_username and signup_email and signup_password:
-                            try:
-                                result = api_client.create_user(signup_username, signup_email, signup_password, st.session_state["api_token"])
-
-                                if is_success(result):
-                                    st.success("Account created successfully. Please switch to the Log in tab.")
-                                else:
-                                    st.error(f"Account creation failed. {error_message(result, 'Unknown server error')}")
-                            except Exception as e:
-                                st.error(f"An unexpected error occurred during signup: {str(e)}")
-                        else:
-                            st.warning("Please fill out all fields.")
-                            
-            st.markdown("""
-            <div class="tech-pills">
-                <span class="tech-pill">Secured by JWT</span>
-                <span class="tech-pill">LangGraph</span>
-                <span class="tech-pill">FastAPI</span>
-                <span class="tech-pill">FAISS</span>
-            </div>
-            """, unsafe_allow_html=True)
-
-    else:
-        # --- PREMIUM LOGGED IN DASHBOARD ---
-        col_title, col_logout = st.columns([8, 2])
-        with col_title:
-            st.markdown("## LumanGuide Dashboard")
-            # Custom HTML for clean user display with Emerald accent
-            st.markdown(f"""
-            <p style='color:#8b949e; margin-top:-10px; font-family: var(--font-mono); font-size: 0.9rem;'>
-                Authenticated as <span style='color: #10b981; font-weight: 700;'>{st.session_state.get('session_id', 'User')}</span>
-            </p>
-            """, unsafe_allow_html=True)
-            
-        with col_logout:
-            st.write("") # Spacer
-            if st.button("Log out", width="stretch"):
-                del st.session_state["jwt_token"]
-                st.session_state.pop("session_id", None)
-                st.rerun()
-
-        st.write("")
-        
-        # Dashboard Launchpad Cards
-        col_chat, col_docs = st.columns(2)
-        
-        with col_chat:
-            with st.container(border=True):
-                st.markdown("#### Chat Workspace")
-                st.caption("Interact with the Adaptive RAG state machine. Query documents, navigate team structures, and synthesize data.")
-                st.write("")
-                if st.button("Launch Chat", width="stretch", type="primary"):
-                    st.switch_page("pages/Chat.py")
-        
-        with col_docs:
-            with st.container(border=True):
-                st.markdown("#### Data Ingestion")
-                st.caption("Upload new engineering runbooks, PDFs, or team configurations to expand the vector knowledge base.")
-                st.write("")
-                if st.button("Manage Documents", width="stretch"):
-                    st.switch_page("pages/Chat.py")
-
-else:
+with right:
+    st.markdown('<div class="lg-auth-gap"></div>', unsafe_allow_html=True)
+    if flash := st.session_state.pop("flash", None):
+        st.info(flash)
     with st.container(border=True):
-        st.warning("Application features are currently offline due to a backend connection timeout.")
-        if st.button("Retry backend handshake"):
-            st.rerun()
+        login_tab, signup_tab = st.tabs(["Log in", "Create account"])
+
+        with login_tab:
+            with st.form("login", border=False):
+                login_id = st.text_input("Email or username", autocomplete="username")
+                password = st.text_input("Password", type="password", autocomplete="current-password")
+                log_in = st.form_submit_button("Log in", type="primary", width="stretch")
+            if log_in:
+                if not login_id.strip() or not password:
+                    st.error("Enter your email or username and your password.")
+                else:
+                    with st.spinner("Signing in…"):
+                        result = api_client.login(login_id.strip(), password)
+                    if result["ok"]:
+                        start_session(result["data"]["token"], login_id.strip())
+                    else:
+                        st.error(result["error"])
+
+        with signup_tab:
+            with st.form("signup", border=False):
+                new_username = st.text_input("Username", autocomplete="username", help="3–32 letters, numbers, dots, dashes or underscores.")
+                new_email = st.text_input("Email", autocomplete="email")
+                new_password = st.text_input("Password", type="password", autocomplete="new-password", help="At least 8 characters.")
+                create = st.form_submit_button("Create account", type="primary", width="stretch")
+            if create:
+                username = new_username.strip()
+                email = new_email.strip()
+                if not USERNAME_RE.match(username):
+                    st.error("Usernames need 3–32 letters, numbers, dots, dashes or underscores.")
+                elif not EMAIL_RE.match(email):
+                    st.error("Enter a valid email address.")
+                elif len(new_password) < 8:
+                    st.error("Use a password with at least 8 characters.")
+                else:
+                    with st.spinner("Creating your account…"):
+                        created = api_client.signup(username, email, new_password)
+                        signed_in = api_client.login(username, new_password) if created["ok"] else None
+                    if not created["ok"]:
+                        st.error(created["error"])
+                    elif signed_in and signed_in["ok"]:
+                        start_session(signed_in["data"]["token"], username)
+                    else:
+                        st.success("Account created. Log in to continue.")
